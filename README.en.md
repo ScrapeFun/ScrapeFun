@@ -25,10 +25,10 @@ Deploy a Server first, then install a Client if needed. Server stores libraries,
 | Type | Platform | Published installation format | Links |
 | --- | --- | --- | --- |
 | Server | Linux / NAS | Docker, supports only `linux/amd64` | [Docker deployment](./DOCKER_GUIDE.en.md) |
-| Server | Linux | Native systemd / amd64 0.8.0 | [Installation](./DOCKER_GUIDE.en.md#native-systemd-installation) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.8.0) |
-| Server | Android | arm64-v8a APK 0.8.0 | [Installation](https://github.com/ScrapeFun/scrapefun-server-android) · [Stable release](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.8.0) |
+| Server | Linux | Native systemd / amd64 0.8.1 | [Installation](./DOCKER_GUIDE.en.md#native-systemd-installation) · [v0.8.1](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.8.1) |
+| Server | Android | arm64-v8a APK 0.8.1 | [Installation](https://github.com/ScrapeFun/scrapefun-server-android) · [Stable release](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.8.1) |
 | Server | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 manual download](https://github.com/ScrapeFun/scrapefun-server-macos/releases/tag/v0.5.4) |
-| Server | Windows | Microsoft Store MSIX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-server-windows/releases/tag/v0.8.0) |
+| Server | Windows | Microsoft Store MSIX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) |
 | Client | Linux | x64 DEB / AppImage 0.8.0 | [Installation](https://github.com/ScrapeFun/scrapefun-client-linux) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-client-linux/releases/tag/v0.8.0) |
 | Client | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 manual download](https://github.com/ScrapeFun/scrapefun-client-macos/releases/tag/v0.5.4) |
 | Client | Windows | Microsoft Store APPX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9NM3HPS675QH) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-client-windows/releases/tag/v0.8.0) |

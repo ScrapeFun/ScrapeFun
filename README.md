@@ -25,10 +25,10 @@ ScrapeFun 将媒体刮削、资源浏览、播放、阅读和多用户管理集�
 | 类型 | 平台 | 公开安装方式 | 入口 |
 | --- | --- | --- | --- |
 | Server | Linux / NAS | Docker，仅支持 `linux/amd64` | [Docker 部署](./DOCKER_GUIDE.md) |
-| Server | Linux | 原生 systemd / amd64 0.8.0 | [安装说明](./DOCKER_GUIDE.md#原生-systemd-安装) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.8.0) |
-| Server | Android | arm64-v8a APK 0.8.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-server-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.8.0) |
+| Server | Linux | 原生 systemd / amd64 0.8.1 | [安装说明](./DOCKER_GUIDE.md#原生-systemd-安装) · [v0.8.1](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.8.1) |
+| Server | Android | arm64-v8a APK 0.8.1 | [安装说明](https://github.com/ScrapeFun/scrapefun-server-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.8.1) |
 | Server | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 手动下载](https://github.com/ScrapeFun/scrapefun-server-macos/releases/tag/v0.5.4) |
-| Server | Windows | Microsoft Store MSIX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-server-windows/releases/tag/v0.8.0) |
+| Server | Windows | Microsoft Store MSIX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) |
 | Client | Linux | x64 deb / AppImage 0.8.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-client-linux) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-client-linux/releases/tag/v0.8.0) |
 | Client | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 手动下载](https://github.com/ScrapeFun/scrapefun-client-macos/releases/tag/v0.5.4) |
 | Client | Windows | Microsoft Store APPX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9NM3HPS675QH) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-client-windows/releases/tag/v0.8.0) |
