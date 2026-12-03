@@ -326,6 +326,11 @@ UMask=0027
 [Install]
 WantedBy=multi-user.target
 EOF
+# Existing installations may have an older worker from the public scripts.
+# Advertise exact-version support only when the installed worker confirms it.
+if [[ "$(python3 "$CONFIG_DIR/operations/linux-native-updater.py" --print-protocol 2>/dev/null || true)" == 2 ]]; then
+  printf '\n[Service]\nEnvironment=SCRAPEFUN_LINUX_NATIVE_UPDATE_PROTOCOL=2\n' >> "$UNIT"
+fi
 if [[ -n "$prisma_engine" ]]; then
   printf '\n[Service]\nEnvironment=PRISMA_QUERY_ENGINE_LIBRARY=%s/%s\n' "$INSTALL_DIR" "$prisma_engine" >> "$UNIT"
 fi

@@ -13,6 +13,10 @@ import subprocess
 import tempfile
 
 
+STABLE_VERSION = r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
+PRERELEASE = r'-(?:[0-9A-Za-z-]+\.)*[0-9A-Za-z-]+'
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -114,6 +118,12 @@ def run(config):
                     or not re.fullmatch(r'[A-Za-z0-9-]{1,80}', str(request.get('requestId', '')))):
                 raise ValueError('Invalid native update request')
             status['requestId'] = request['requestId']
+            target_version = request.get('targetVersion')
+            if target_version is not None:
+                pattern = STABLE_VERSION + (PRERELEASE if request['channel'] == 'beta' else '')
+                if not isinstance(target_version, str) or not re.fullmatch(pattern, target_version):
+                    raise ValueError('Invalid version for the selected native update channel.')
+                status['targetVersion'] = target_version
             try:
                 previous = read_record(status_file)
             except FileNotFoundError:
@@ -129,14 +139,17 @@ def run(config):
             if maintenance_active(inbox / 'desktop-maintenance'):
                 raise ValueError('Backup or restore is running. Retry the update when it finishes.')
             atomic_json(status_file, status)
-            # No request field can choose a command, URL, archive, environment or path.
+            # Only the channel and validated release version may select the update.
             command = trusted(config / 'operations/one-click-native-deploy.sh')
+            arguments = ['/bin/bash', str(command), request['channel'],
+                         '--config-dir', str(config), '--non-interactive']
+            if target_version is not None:
+                arguments.extend(['--version', target_version])
             with open(state / 'update.log', 'w') as log:
                 os.chmod(state / 'update.log', 0o600)
                 if interrupted:
                     raise ValueError('Native update interrupted')
-                child = subprocess.Popen(['/bin/bash', str(command), request['channel'],
-                                          '--config-dir', str(config), '--non-interactive'],
+                child = subprocess.Popen(arguments,
                                          env={'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
                                               'LANG': 'C.UTF-8'},
                                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -147,7 +160,10 @@ def run(config):
                 raise ValueError('Native update failed. See the updater log; the installer attempted to restore the previous installation.')
             settings = dict(line.split('=', 1) for line in (config / 'management.env').read_text().splitlines() if '=' in line)
             release = json.loads((Path(settings['INSTALL_DIR']) / 'RELEASE.json').read_text())
-            status.update(status='succeeded', stage='complete', targetVersion=release.get('version'),
+            installed_version = release.get('version')
+            if target_version is not None and installed_version != target_version:
+                raise ValueError('The installed version differs from the requested update version.')
+            status.update(status='succeeded', stage='complete', targetVersion=installed_version,
                           message='Linux server updated successfully.')
         except Exception as error:
             status.update(status='failed', stage='failed', message=str(error))
@@ -168,6 +184,7 @@ def run(config):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
+    parser.add_argument('--print-protocol', action='version', version='2')
     parser.add_argument('--config-dir', required=True, type=Path)
     args = parser.parse_args()
     if os.geteuid() != 0:
