@@ -12,7 +12,7 @@
   <img src="./docs/images/library-2026-11-03.webp" alt="ScrapeFun media home: immersive continue watching and title switching" width="960" />
 </div>
 
-> Updated: 2026-11-09. Platforms ship independently. Check the relevant release for its version, system requirements, and installation notes.
+> Updated: 2026-12-03. Platforms ship independently. Check the relevant release for its version, system requirements, and installation notes.
 
 ScrapeFun brings metadata scraping, resource browsing, playback, reading, and user management into a self-hosted service. Deploy Server on Linux / NAS, macOS, or Windows, then connect through a browser or a dedicated Client.
 
@@ -25,18 +25,18 @@ Deploy a Server first, then install a Client if needed. Server stores libraries,
 | Type | Platform | Published installation format | Links |
 | --- | --- | --- | --- |
 | Server | Linux / NAS | Docker, supports only `linux/amd64` | [Docker deployment](./DOCKER_GUIDE.en.md) |
-| Server | Linux | Native systemd / amd64 0.6.0 | [Installation](./DOCKER_GUIDE.en.md#native-systemd-installation) · [v0.6.0](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.6.0) |
-| Server | Android | arm64-v8a APK 0.5.10 | [Installation](https://github.com/ScrapeFun/scrapefun-server-android) · [Stable release](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.5.10) |
+| Server | Linux | Native systemd / amd64 0.8.0 | [Installation](./DOCKER_GUIDE.en.md#native-systemd-installation) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.8.0) |
+| Server | Android | arm64-v8a APK 0.8.0 | [Installation](https://github.com/ScrapeFun/scrapefun-server-android) · [Stable release](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.8.0) |
 | Server | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 manual download](https://github.com/ScrapeFun/scrapefun-server-macos/releases/tag/v0.5.4) |
-| Server | Windows | Microsoft Store MSIX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) |
-| Client | Linux | x64 DEB / AppImage 0.6.0 | [Installation](https://github.com/ScrapeFun/scrapefun-client-linux) · [v0.6.0](https://github.com/ScrapeFun/scrapefun-client-linux/releases/tag/v0.6.0) |
+| Server | Windows | Microsoft Store MSIX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-server-windows/releases/tag/v0.8.0) |
+| Client | Linux | x64 DEB / AppImage 0.8.0 | [Installation](https://github.com/ScrapeFun/scrapefun-client-linux) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-client-linux/releases/tag/v0.8.0) |
 | Client | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 manual download](https://github.com/ScrapeFun/scrapefun-client-macos/releases/tag/v0.5.4) |
-| Client | Windows | Microsoft Store APPX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9NM3HPS675QH) |
-| Client | Android | arm64-v8a / armeabi-v7a APK 0.6.0 | [Installation](https://github.com/ScrapeFun/scrapefun-client-android/blob/main/README.en.md) · [Stable release](https://github.com/ScrapeFun/scrapefun-client-android/releases/tag/v0.6.0) |
+| Client | Windows | Microsoft Store APPX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9NM3HPS675QH) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-client-windows/releases/tag/v0.8.0) |
+| Client | Android | arm64-v8a / armeabi-v7a APK 0.8.0 | [Installation](https://github.com/ScrapeFun/scrapefun-client-android/blob/main/README.en.md) · [Stable release](https://github.com/ScrapeFun/scrapefun-client-android/releases/tag/v0.8.0) |
 
 Available architectures and formats follow the actual Release Assets and Docker tag manifests.
 
-Server 0.6.0 is available for Docker and native Linux. Client 0.6.0 is available for Linux and Android. This release adds custom metadata and per-library detail layouts and improves detail loading. Check Microsoft Store for current Windows versions.
+ScrapeFun 0.8.0 brings family chat, watch sessions, and ComicStream reading. Windows may display a security prompt when you open the unsigned GitHub EXE installers. Check each store listing for its currently available version.
 
 ## Quick start
 

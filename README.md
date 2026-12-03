@@ -12,7 +12,7 @@
   <img src="./docs/images/library-2026-11-03.webp" alt="ScrapeFun 影视首页：沉浸式继续观看与作品切换" width="960" />
 </div>
 
-> 文档更新：2026-11-09。各平台独立发布，具体版本、系统要求及安装注意事项以对应 Release 为准。
+> 文档更新：2026-12-03。各平台独立发布，具体版本、系统要求及安装注意事项以对应 Release 为准。
 
 ScrapeFun 将媒体刮削、资源浏览、播放、阅读和多用户管理集中在一个自托管服务中。你可以在 Linux / NAS、Mac 或 Windows 电脑上部署 Server，再通过浏览器或专用客户端连接。
 
@@ -25,18 +25,18 @@ ScrapeFun 将媒体刮削、资源浏览、播放、阅读和多用户管理集�
 | 类型 | 平台 | 公开安装方式 | 入口 |
 | --- | --- | --- | --- |
 | Server | Linux / NAS | Docker，仅支持 `linux/amd64` | [Docker 部署](./DOCKER_GUIDE.md) |
-| Server | Linux | 原生 systemd / amd64 0.6.0 | [安装说明](./DOCKER_GUIDE.md#原生-systemd-安装) · [v0.6.0](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.6.0) |
-| Server | Android | arm64-v8a APK 0.5.10 | [安装说明](https://github.com/ScrapeFun/scrapefun-server-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.5.10) |
+| Server | Linux | 原生 systemd / amd64 0.8.0 | [安装说明](./DOCKER_GUIDE.md#原生-systemd-安装) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-server-linux/releases/tag/v0.8.0) |
+| Server | Android | arm64-v8a APK 0.8.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-server-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-server-android/releases/tag/v0.8.0) |
 | Server | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 手动下载](https://github.com/ScrapeFun/scrapefun-server-macos/releases/tag/v0.5.4) |
-| Server | Windows | Microsoft Store MSIX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) |
-| Client | Linux | x64 deb / AppImage 0.6.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-client-linux) · [v0.6.0](https://github.com/ScrapeFun/scrapefun-client-linux/releases/tag/v0.6.0) |
+| Server | Windows | Microsoft Store MSIX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-server-windows/releases/tag/v0.8.0) |
+| Client | Linux | x64 deb / AppImage 0.8.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-client-linux) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-client-linux/releases/tag/v0.8.0) |
 | Client | macOS | Apple Silicon / arm64 DMG 0.5.4 | [0.5.4 手动下载](https://github.com/ScrapeFun/scrapefun-client-macos/releases/tag/v0.5.4) |
-| Client | Windows | Microsoft Store APPX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9NM3HPS675QH) |
-| Client | Android | arm64-v8a / armeabi-v7a APK 0.6.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-client-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-client-android/releases/tag/v0.6.0) |
+| Client | Windows | Microsoft Store APPX / GitHub EXE (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9NM3HPS675QH) · [EXE 0.8.0](https://github.com/ScrapeFun/scrapefun-client-windows/releases/tag/v0.8.0) |
+| Client | Android | arm64-v8a / armeabi-v7a APK 0.8.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-client-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-client-android/releases/tag/v0.8.0) |
 
 可用架构与包格式以实际 Release 资产和 Docker 标签的镜像清单为准。
 
-Server 0.6.0 提供 Docker 和 Linux 原生版，Client 0.6.0 提供 Linux 和 Android APK。0.6.0 新增自定义元数据、媒体库详情布局，并改善详情加载。Windows 客户端与服务端的当前版本以 Microsoft Store 为准。
+ScrapeFun 0.8.0 带来家庭聊天、一起看和 ComicStream 漫画阅读。Windows 的 GitHub EXE 未签名，打开安装程序时可能出现 Windows 安全提示。商店版本以对应商店页面为准。
 
 ## 快速开始
 

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "version": "0.8.0",
+  "channel": "stable",
+  "releaseDate": "2026-12-03",
+  "targetPlatforms": [
+    "linux-server",
+    "android-server",
+    "windows-server"
+  ],
+  "restartRequired": true,
+  "minimumVersion": null,
+  "baseManifestSha256": "aefc82e03b71828c7dd4eefc8b07dc75b89a108dd31f46d8d9f7686f9bfc6089",
+  "notes": {
+    "zh-CN": "zh-CN.md",
+    "en-US": "en-US.md"
+  }
+}
