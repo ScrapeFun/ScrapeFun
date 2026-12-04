@@ -40,7 +40,7 @@ This script requires:
   - Docker installed and usable by the current user.
 
 It installs NVIDIA Container Toolkit, configures the Docker runtime, restarts
-Docker, verifies --gpus all, then runs a small NCNN/Vulkan inference in the
+Docker, verifies the requested GPUs, then runs a small NCNN/Vulkan inference in the
 ScrapeFun image as the final UID 1000 application user. NVIDIA_VISIBLE_DEVICES
 may be an index, UUID, comma-separated list, or all. Do not run the whole script
 with sudo; it asks for sudo only when needed.
@@ -93,9 +93,12 @@ if ! nvidia-smi -L >/dev/null 2>&1; then
   fail 'The NVIDIA host driver is not working. Fix nvidia-smi on the host before configuring Docker.'
 fi
 
-if [[ ! ",${NVIDIA_DRIVER_CAPABILITIES//[[:space:]]/}," == *,video,* \
-  || ! ",${NVIDIA_DRIVER_CAPABILITIES//[[:space:]]/}," == *,graphics,* ]]; then
-  fail 'NVIDIA_DRIVER_CAPABILITIES must include both video and graphics.'
+if [[ "$SKIP_VULKAN_TEST" -eq 0 && ! ",${NVIDIA_DRIVER_CAPABILITIES//[[:space:]]/}," == *,graphics,* ]]; then
+  fail 'NVIDIA_DRIVER_CAPABILITIES must include graphics for the Vulkan test.'
+fi
+
+if [[ ! "$NVIDIA_VISIBLE_DEVICES" =~ ^[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*$ ]]; then
+  fail 'NVIDIA_VISIBLE_DEVICES must be all or a comma-separated list of GPU indices/UUIDs.'
 fi
 
 if [[ ! -r /etc/os-release ]]; then
@@ -150,16 +153,21 @@ if ! docker info >/dev/null 2>&1; then
   fail 'Docker did not become available after restart. Inspect: sudo journalctl -u docker -n 100 --no-pager'
 fi
 
-info 'Verifying NVIDIA Container Toolkit with --gpus all'
-docker run --rm --pull=missing --gpus all \
-  -e "NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES}" \
-  -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
-  "${CUDA_TEST_IMAGE}" nvidia-smi -L
+verify_nvidia_gpu_access() {
+  local gpu_request=all
+  if [[ "$NVIDIA_VISIBLE_DEVICES" != all ]]; then
+    gpu_request="\"device=${NVIDIA_VISIBLE_DEVICES}\""
+  fi
 
-if [[ "${SKIP_VULKAN_TEST}" -eq 0 ]]; then
+  info "Verifying NVIDIA Container Toolkit for ${NVIDIA_VISIBLE_DEVICES}"
+  docker run --rm --pull=missing --gpus "$gpu_request" \
+    -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    "${CUDA_TEST_IMAGE}" nvidia-smi -L
+
+  if [[ "$SKIP_VULKAN_TEST" -eq 1 ]]; then return 0; fi
+  local vulkan_summary
   info "Verifying that NCNN can see an NVIDIA Vulkan device in ${SCRAPEFUN_IMAGE}"
-  vulkan_summary="$(docker run --rm --pull=missing --gpus all \
-    -e "NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES}" \
+  vulkan_summary="$(docker run --rm --pull=missing --gpus "$gpu_request" \
     -e "NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES}" \
     "${SCRAPEFUN_IMAGE}" \
     /bin/sh -lc 'test "$(id -u)" = 1000 && vulkaninfo --summary' 2>&1)" || {
@@ -169,36 +177,39 @@ if [[ "${SKIP_VULKAN_TEST}" -eq 0 ]]; then
 
   printf '%s\n' "${vulkan_summary}"
   if ! grep -Eqi 'deviceName[[:space:]]*=[[:space:]]*NVIDIA|GPU[0-9]+.*NVIDIA' <<<"${vulkan_summary}"; then
-    fail 'Vulkan did not report an NVIDIA GPU. NCNN would fall back to CPU; do not deploy with GPU mode yet.'
+    fail 'Vulkan did not report an NVIDIA GPU. Use --skip-vulkan-test if you only need video acceleration.'
   fi
 
   info 'Running a small Real-ESRGAN NCNN inference on Vulkan GPU 0'
-  docker run --rm --pull=missing --gpus all \
-    -e "NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES}" \
+  docker run --rm --pull=missing --gpus "$gpu_request" \
     -e "NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES}" \
     "${SCRAPEFUN_IMAGE}" \
     /bin/sh -lc '
       set -eu
       test "$(id -u)" = 1000
-      input=/tmp/ncnn-smoke-input.png
-      output=/tmp/ncnn-smoke-output.png
-      node -e "require(\"sharp\")({ create: { width: 16, height: 16, channels: 3, background: \"#808080\" } }).png().toFile(\"${input}\")"
-      /app/server/vendor/linux/realesrgan-ncnn-vulkan-v0.2.0-linux/realesrgan-ncnn-vulkan \
-        -i "${input}" \
-        -o "${output}" \
-        -s 2 \
-        -n realesr-animevideov3-x2 \
-        -m /app/server/vendor/linux/realesrgan-ncnn-vulkan-v0.2.0-linux/models \
-        -g 0 \
-        -t 32 \
-        -j 1:1:1 \
-        -v
-      test -s "${output}"
+      cd /app/server
+      node --input-type=module <<"JS"
+import fs from "node:fs";
+import { imageUpscaleService } from "/app/server/dist/services/image-upscale.service.js";
+const report = await imageUpscaleService.getRuntimeReport(false, 0);
+if (report.selectedDevice?.kind !== "hardware") throw Error("GPU 0 is not a hardware Vulkan device");
+const result = await imageUpscaleService.upscaleWithWaifu2xFast({
+  sourceKey: "nvidia-setup-check", input: fs.readFileSync("/app/public/comic-backgrounds/woodBG1-thumb.webp"), inputExt: ".webp",
+  engine: "realesrgan", model: "realesrgan:universal-fast-w2xex", gpuId: 0, fallbackPolicy: "strict", tileSize: 64, jobs: "1:1:1"
+});
+if (result.execution.effectiveBackend !== "gpu" || !fs.statSync(result.path).size) throw Error("Real-ESRGAN GPU smoke test produced no output");
+JS
     '
-fi
+}
+
+verify_nvidia_gpu_access
 
 echo
-info 'NVIDIA Docker + Vulkan setup completed.'
+if [[ "$SKIP_VULKAN_TEST" -eq 0 ]]; then
+  info 'NVIDIA Docker runtime and Vulkan verification completed.'
+else
+  info 'NVIDIA Docker runtime verification completed. Vulkan check skipped.'
+fi
 echo 'Deploy ScrapeFun with NVIDIA passthrough:'
 echo "  curl -fsSL https://raw.githubusercontent.com/ScrapeFun/ScrapeFun/main/scripts/one-click-compose-deploy.sh | SCRAPEFUN_GPU_MODE=nvidia NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES} bash"
 echo 'During image enhancement, use: watch -n 0.5 nvidia-smi'

@@ -176,13 +176,18 @@ NVIDIA:
 ```yaml
 services:
   app:
-    gpus: all
     environment:
-      NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: compute,utility,video,graphics
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+              device_ids: ["GPU-REPLACE-WITH-HOST-UUID"]
 ```
 
-Install NVIDIA Container Toolkit on the host first. Omit GPU configuration when you deliberately do not want hardware acceleration.
+Install NVIDIA Container Toolkit on the Linux host and replace the example UUID with one shown by `nvidia-smi -L`. To use every GPU, replace the device request with `gpus: all`, which requires Docker Compose 2.30 or later.
 
 Merge snippets into the existing app service and preserve its environment entries. Confirm the render node exists. Map the whole `/dev/dri` only if required by the NAS. VAAPI / Vulkan do not require `/dev/kfd`; NVIDIA Vulkan requires the `graphics` capability.
 
@@ -263,13 +268,15 @@ docker compose --env-file .env --env-file .updater.env up -d
 
 An ordinary update does not require an initial `docker compose down`. Running `down` stops both app and updater and unnecessarily increases downtime. Consider it only when changing networks, the project name, or removing the whole project.
 
+If you use Compose overlays, keep them and their environment files in the project directory that the updater can access. Updates from the web interface reuse the original Compose file order. The updater stops before recreating containers if it cannot preserve the GPU configuration.
+
 See [persistent data and backups](./DOCKER_DATA_AND_BACKUP.en.md) for full backup and migration instructions.
 
 [Documentation](./docs/README.en.md) · [Releases](./RELEASE_POLICY.en.md) · [Support](./SUPPORT.en.md) · [Licensing](./legal/README.en.md)
 
 ## Comic enhancement: automatic GPU detection and setup
 
-The one-click script defaults to auto: WSL2 /dev/dxg takes priority, followed by NVIDIA and Intel/AMD DRI. Missing GPU dependencies are installed automatically; an installed, validated environment is reused. Comic enhancement uses NCNN Vulkan and does not require the CUDA Toolkit.
+The one-click installer defaults to `auto`. It tries available GPU paths and prefers a device that passes the hardware decoding check. It reuses an existing driver setup. Comic enhancement uses NCNN Vulkan and does not require the CUDA Toolkit.
 
 On Ubuntu/Debian WSL2, the installer automatically builds and installs a verified isolated Dozen Vulkan driver. Native Linux installs missing Vulkan loader, tools and Mesa drivers. NVIDIA userspace Vulkan libraries must match the running driver version.
 
@@ -277,12 +284,12 @@ On native Linux, NVIDIA Docker mode installs the NVIDIA Container Toolkit when m
 
 The Windows GPU driver must already support WSL2 GPU passthrough. Dozen remains experimental; the RTX 4060 Ti has been verified. Driver installation on other devices and NAS systems depends on vendor support. Automatic dependency installation currently supports Ubuntu/Debian; other distributions need a preinstalled GPU environment.
 
-Before Docker startup, the installer tests hardware Vulkan and the five built-in enhancement engines as the actual service user. Software renderers such as llvmpipe/lavapipe are not accepted as hardware GPUs. Native installation checks host hardware Vulkan; run the engine capability tests from Settings after installation.
+Before Docker startup, the installer tests H.264 hardware decoding, H.264 hardware encoding, and NCNN comic enhancement separately as the service user. The installer reports which checks passed. Check detected hardware capabilities in Settings after installation.
 
 WSL settings are written into the primary Compose file and native service environment and retained by one-click updates. The WSL Docker daemon must run in the same distribution with access to /dev/dxg and the driver directory.
 
-Set SCRAPEFUN_GPU_MODE=none to disable GPU environment installation, or explicitly select wsl, nvidia or dri. Failed hardware tests in auto mode report CPU fallback; explicit GPU mode failures stop deployment. Environment installation failures stop deployment without replacing existing app containers.
+Set `SCRAPEFUN_GPU_MODE=none` to disable GPU passthrough, or explicitly select `wsl`, `nvidia`, or `dri`. Auto mode falls back to CPU when every candidate fails all GPU checks. An explicit mode stops deployment if all checks fail on the selected device, leaving the existing containers running.
 
-Validation: the published v0.4.0 native and Docker releases passed Waifu2x Fast, Waifu2x, Real-CUGAN SE, Real-CUGAN Pro and Real-ESRGAN tests on an RTX 4060 Ti under WSL2. Images were enlarged from 512×768 to 1024×1536 in strict GPU mode without CPU fallback; observed GPU utilization peaked at 76%.
+Historical validation: the v0.4.0 native and Docker releases passed Waifu2x Fast, Waifu2x, Real-CUGAN SE, Real-CUGAN Pro and Real-ESRGAN tests on an RTX 4060 Ti under WSL2. Images were enlarged from 512×768 to 1024×1536 in strict GPU mode without CPU fallback; observed GPU utilization peaked at 76%.
 
 Select GPU 0 and automatic tile size (tile=0) in the reader. Real-CUGAN crashed with tile=32 in this environment; validate real pages with automatic tiling first. A successful nvidia-smi query alone does not prove Vulkan works; use the Settings capability tests and actual enhancement results.

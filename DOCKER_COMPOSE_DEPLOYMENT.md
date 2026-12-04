@@ -176,13 +176,18 @@ NVIDIA：
 ```yaml
 services:
   app:
-    gpus: all
     environment:
-      NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: compute,utility,video,graphics
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+              device_ids: ["GPU-REPLACE-WITH-HOST-UUID"]
 ```
 
-NVIDIA 主机需要先安装 NVIDIA Container Toolkit。只有明确不使用硬件加速时，才不添加 GPU 配置。
+在 Linux NVIDIA 主机上安装 NVIDIA Container Toolkit，然后用 `nvidia-smi -L` 查到的 UUID 替换示例值。要使用所有 GPU，可改用 `gpus: all`，要求 Docker Compose 2.30 或更新版本。
 
 将片段合并到现有 app 服务并保留原有 environment 字段。确认渲染节点实际存在；只有 NAS 需要时才映射完整 `/dev/dri`。VAAPI / Vulkan 不需要 `/dev/kfd`；NVIDIA Vulkan 必须包含 `graphics` 能力。
 
@@ -263,13 +268,15 @@ docker compose --env-file .env --env-file .updater.env up -d
 
 普通更新不需要先执行 `docker compose down`。先 `down` 会同时停止 app 和 updater，扩大不必要的停机窗口；只有修改网络、项目名或需要完整移除项目时才考虑使用它。
 
+若使用 Compose 覆层，将覆层与变量文件保存在 updater 可访问的项目目录中。网页更新会沿用启动时的 Compose 文件顺序。无法保留已有 GPU 配置时，更新会在重建容器前停止。
+
 完整备份与迁移方法见 [Docker 数据持久化与备份](./DOCKER_DATA_AND_BACKUP.md)。
 
 [文档中心](./docs/README.md) · [发行说明](./RELEASE_POLICY.md) · [支持](./SUPPORT.md) · [许可与协议](./legal/README.md)
 
 ## 漫画增强：自动检测与安装显卡环境
 
-一键脚本默认使用 auto：优先识别 WSL2 /dev/dxg，其次 NVIDIA 和 Intel/AMD DRI。缺少所需 GPU 环境时自动安装；已安装且验证通过的环境会直接复用。无需另外安装 CUDA Toolkit，漫画增强使用 NCNN Vulkan。
+一键脚本默认使用 `auto`，会尝试可用 GPU 路径，并优先选择通过硬解测试的设备。安装会复用已有驱动环境。漫画增强使用 NCNN Vulkan，无需另装 CUDA Toolkit。
 
 Ubuntu/Debian 的 WSL2 会自动构建并安装经过校验的独立 Dozen Vulkan 驱动；普通 Linux 原生版会补装 Vulkan loader、工具及 Mesa 驱动。NVIDIA 用户态 Vulkan 库仅安装与当前驱动匹配的版本。
 
@@ -277,12 +284,12 @@ Ubuntu/Debian 的 WSL2 会自动构建并安装经过校验的独立 Dozen Vulka
 
 WSL2 的 Windows 显卡驱动需已支持 GPU 透传。Dozen 仍为实验性驱动；当前已验证 RTX 4060 Ti，其他设备与 NAS 的驱动安装仍以厂商支持为准。自动补装目前支持 Ubuntu/Debian；其他发行版需要预装 GPU 环境。
 
-Docker 安装前会以实际服务用户运行硬件 Vulkan 和五种内置增强引擎测试；软件渲染器 llvmpipe/lavapipe 不会被当作硬件显卡。原生安装会检查主机硬件 Vulkan，安装后可在设置页运行相同的引擎能力测试。
+Docker 安装前会以服务用户分别测试 H.264 硬解、H.264 硬编和 NCNN 漫画增强。安装结果会逐项显示可用功能。安装后可在设置页检查硬件能力。
 
 WSL 配置直接写入主 Compose 文件和原生服务环境，后续一键更新继续沿用。WSL Docker 守护进程必须位于可访问 /dev/dxg 和驱动目录的同一发行版内。
 
-可用 SCRAPEFUN_GPU_MODE=none 禁用显卡环境安装，也可指定 wsl、nvidia 或 dri。自动模式的硬件测试失败时会明确提示 CPU 回退；显式指定 GPU 模式失败则停止部署。环境安装失败会停止部署，不会替换现有应用容器。
+可设置 `SCRAPEFUN_GPU_MODE=none` 关闭 GPU 透传，也可指定 `wsl`、`nvidia` 或 `dri`。自动模式在所有候选都无法完成 GPU 测试时回退到 CPU。显式模式在所选设备的全部测试失败时停止部署，保留运行中的容器。
 
-验收结果：当前发布的 v0.4.0 原生版和 Docker 版均在 WSL2 的 RTX 4060 Ti 上通过 Waifu2x Fast、Waifu2x、Real-CUGAN SE、Real-CUGAN Pro 和 Real-ESRGAN 测试，512×768 图像放大为 1024×1536，严格 GPU 模式无 CPU 回退，观测到显卡利用率最高 76%。
+历史验证：v0.4.0 原生版和 Docker 版均在 WSL2 的 RTX 4060 Ti 上通过 Waifu2x Fast、Waifu2x、Real-CUGAN SE、Real-CUGAN Pro 和 Real-ESRGAN 测试，512×768 图像放大为 1024×1536，严格 GPU 模式无 CPU 回退，观测到显卡利用率最高 76%。
 
 阅读器选择 GPU 0，分块大小选择自动（tile=0）。Real-CUGAN 在本环境的 tile=32 分块测试发生崩溃，实际页面请先使用自动分块验证。nvidia-smi 正常不等于 Vulkan 已可用，应以设置页能力测试和实际增强结果为准。

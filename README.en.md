@@ -46,7 +46,7 @@ On an x86-64 Linux host, install Docker, the Docker Compose plugin, and `flock` 
 curl -fsSL https://raw.githubusercontent.com/ScrapeFun/ScrapeFun/main/scripts/one-click-compose-deploy.sh | bash -s -- stable
 ```
 
-The installer automatically detects GPU access and validates it inside the container; set `SCRAPEFUN_GPU_MODE` to choose a mode explicitly. By default, the script stores deployment configuration in `~/scrapefun`, persistent data in `~/scrapefun-data`, and starts app plus a separate updater.
+The installer detects available GPUs and checks H.264 hardware decoding, H.264 hardware encoding, and comic enhancement inside the container. Set `SCRAPEFUN_GPU_MODE` to choose a mode. By default, the script stores deployment configuration in `~/scrapefun`, persistent data in `~/scrapefun-data`, and starts app plus a separate updater.
 
 Open the following address after deployment:
 

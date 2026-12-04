@@ -39,6 +39,7 @@ elif [[ "${1:-}" == "stable" || "${1:-}" == "beta" ]]; then
 elif [[ -n "${1:-}" ]]; then
   DEPLOY_DIR="$1"
 fi
+if [[ "$DEPLOY_DIR" != /* ]]; then DEPLOY_DIR="$PWD/$DEPLOY_DIR"; fi
 
 COMPOSE_SOURCE="${ROOT_DIR}/docker-compose.remote.yml"
 if [[ "$(basename "$SCRIPT_DIR")" == operations && -f "$SCRIPT_DIR/docker-compose.template.yml" ]]; then
@@ -100,17 +101,17 @@ Environment variables:
                            Disable offline bundle fallback.
   SCRAPEFUN_GPU_MODE       GPU passthrough mode for video decode/transcode and image processing.
                            Options:
-                             auto    detect NVIDIA or one DRI render node; otherwise use CPU
+                             auto    test available NVIDIA, DRI or WSL2 GPU paths; otherwise use CPU
                              none    no GPU passthrough
                              dri     Intel / AMD / most NAS via one DRI render node
                              amd     deprecated alias for dri (does not expose /dev/kfd)
-                             nvidia  gpus: all for NVIDIA Container Toolkit
-                             wsl     WSL2 /dev/dxg with automatically installed isolated Vulkan
+                             nvidia  NVIDIA Container Toolkit or Docker Desktop with WSL2
+                             wsl     WSL2 /dev/dxg with isolated Vulkan for comic enhancement
   SCRAPEFUN_DRI_DEVICE     DRI render node, for example /dev/dri/renderD128.
                            Use 'all' only when a NAS requires the complete /dev/dri directory.
   NVIDIA_VISIBLE_DEVICES   NVIDIA device index/UUID list (default: all).
   NVIDIA_DRIVER_CAPABILITIES
-                           Must include video and graphics (default: compute,utility,video,graphics).
+                           Include compute,video for video and graphics for Vulkan (default: compute,utility,video,graphics).
   --migrate-data-root      Allow an explicit migration to another data location.
                            Legacy child mounts in the same data root are
                            upgraded automatically without copying mounted data.
@@ -443,12 +444,33 @@ EOF
           fi
           ;;
         nvidia)
-          printf '%s\n' "    gpus: all" >> "${tmp_file}"
+          cat >> "${tmp_file}" <<'EOF'
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+EOF
+          if [[ "$NVIDIA_VISIBLE_DEVICES" == all ]]; then
+            printf '%s\n' '              count: all' >> "$tmp_file"
+          else
+            local -a nvidia_ids
+            IFS=, read -r -a nvidia_ids <<< "$NVIDIA_VISIBLE_DEVICES"
+            printf '%s\n' '              device_ids:' >> "$tmp_file"
+            printf '                - "%s"\n' "${nvidia_ids[@]}" >> "$tmp_file"
+          fi
           ;;
         wsl)
           printf '%s\n' '    devices:' '      - /dev/dxg:/dev/dxg' >> "${tmp_file}"
           ;;
       esac
+      continue
+    fi
+    if [[ "$line" == '      - NVIDIA_VISIBLE_DEVICES='* ]]; then
+      if [[ "$SCRAPEFUN_GPU_MODE" != nvidia ]]; then
+        printf '%s\n' '      - NVIDIA_VISIBLE_DEVICES=void' >> "$tmp_file"
+      fi
       continue
     fi
     if [[ "$line" == '      # __APP_GPU_ENV__' && "$SCRAPEFUN_GPU_MODE" == wsl ]]; then
@@ -568,15 +590,13 @@ normalize_gpu_mode() {
   esac
 }
 
-find_first_dri_render_node() {
+list_dri_render_nodes() {
   local candidate
   for candidate in /dev/dri/renderD*; do
     if [[ -c "${candidate}" ]]; then
       printf '%s\n' "${candidate}"
-      return 0
     fi
   done
-  return 1
 }
 
 host_has_nvidia_gpu() {
@@ -593,83 +613,47 @@ host_has_wsl_gpu() {
   [[ -c /dev/dxg && -r /usr/lib/wsl/lib/libd3d12.so ]]
 }
 
-resolve_auto_gpu_mode() {
-  local detected_dri_device=""
+docker_server_is_desktop() {
+  [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == 'Docker Desktop' ]]
+}
 
-  if host_has_wsl_gpu; then
-    SCRAPEFUN_GPU_MODE=wsl
-    echo 'Auto-detected WSL2 GPU; checking the comic Vulkan environment.'
-    return
-  fi
-
-  if host_has_nvidia_gpu; then
-    SCRAPEFUN_GPU_MODE="nvidia"
-    echo -e "${GREEN}Auto-detected NVIDIA GPU support.${NC}"
-    return
-  fi
-
-  detected_dri_device="$(find_first_dri_render_node || true)"
-  if [[ -n "${detected_dri_device}" ]]; then
-    SCRAPEFUN_GPU_MODE="dri"
-    if [[ -z "${SCRAPEFUN_DRI_DEVICE_WAS_SET}" ]]; then
-      SCRAPEFUN_DRI_DEVICE="${detected_dri_device}"
-    else
-      SCRAPEFUN_DRI_DEVICE="${SCRAPEFUN_DRI_DEVICE:-${detected_dri_device}}"
-    fi
-    echo -e "${GREEN}Auto-detected DRI render node: ${SCRAPEFUN_DRI_DEVICE}.${NC}"
-    return
-  fi
-
-  SCRAPEFUN_GPU_MODE="none"
-  SCRAPEFUN_DRI_DEVICE=""
-  echo -e "${YELLOW}No supported GPU passthrough was detected; using CPU mode.${NC}"
+docker_has_nvidia_runtime() {
+  docker info --format '{{json .Runtimes}}' | grep -q '"nvidia"'
 }
 
 resolve_dri_device() {
-  if [[ "${SCRAPEFUN_GPU_MODE}" != "dri" ]]; then
-    SCRAPEFUN_DRI_DEVICE=""
-    return
-  fi
-
   if [[ -z "${SCRAPEFUN_DRI_DEVICE}" ]]; then
-    SCRAPEFUN_DRI_DEVICE="$(find_first_dri_render_node || true)"
+    SCRAPEFUN_DRI_DEVICE="$(list_dri_render_nodes | sed -n '1p')"
   fi
 
   if [[ "${SCRAPEFUN_DRI_DEVICE}" == "all" ]]; then
     if [[ ! -d /dev/dri ]]; then
       echo -e "${RED}Error: SCRAPEFUN_DRI_DEVICE=all was requested, but /dev/dri does not exist.${NC}"
-      exit 1
+      return 1
     fi
     return
   fi
 
   if [[ ! "${SCRAPEFUN_DRI_DEVICE}" =~ ^/dev/dri/renderD[0-9]+$ ]]; then
     echo -e "${RED}Error: SCRAPEFUN_DRI_DEVICE must be /dev/dri/renderD<number> or 'all'.${NC}"
-    exit 1
+    return 1
   fi
   if [[ ! -c "${SCRAPEFUN_DRI_DEVICE}" ]]; then
     echo -e "${RED}Error: DRI render node does not exist or is not a character device: ${SCRAPEFUN_DRI_DEVICE}.${NC}"
     echo -e "${RED}Available nodes: $(find /dev/dri -maxdepth 1 -name 'renderD*' -print 2>/dev/null | tr '\n' ' ')${NC}"
-    exit 1
+    return 1
   fi
 }
 
 validate_nvidia_settings() {
-  [[ "${SCRAPEFUN_GPU_MODE}" == "nvidia" ]] || return 0
-
-  if [[ ! "${NVIDIA_VISIBLE_DEVICES}" =~ ^[A-Za-z0-9_,.-]+$ ]]; then
+  if [[ ! "${NVIDIA_VISIBLE_DEVICES}" =~ ^[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*$ ]]; then
     echo -e "${RED}Error: NVIDIA_VISIBLE_DEVICES must be 'all' or a comma-separated list of GPU indices/UUIDs.${NC}"
-    exit 1
+    return 1
   fi
 
   local compact_capabilities
   compact_capabilities="$(printf '%s' "${NVIDIA_DRIVER_CAPABILITIES}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  if [[ ! ",${compact_capabilities}," =~ ,video, ]] || [[ ! ",${compact_capabilities}," =~ ,graphics, ]]; then
-    echo -e "${RED}Error: NVIDIA_DRIVER_CAPABILITIES must include both 'video' and 'graphics'.${NC}"
-    echo -e "${RED}'video' is required for transcoding; 'graphics' is required for Vulkan/NCNN image enhancement.${NC}"
-    exit 1
-  fi
-  NVIDIA_DRIVER_CAPABILITIES="${compact_capabilities}"
+  NVIDIA_DRIVER_CAPABILITIES="${compact_capabilities:-compute,utility,video,graphics}"
 }
 
 load_saved_gpu_settings() {
@@ -693,6 +677,10 @@ load_saved_gpu_settings() {
 resolve_gpu_mode() {
   local requested_raw=""
   load_saved_gpu_settings
+  SAVED_GPU_MODE=""
+  if [[ -f "$UPDATER_ENV_FILE" ]]; then
+    SAVED_GPU_MODE="$(read_env_value SCRAPEFUN_GPU_MODE "$UPDATER_ENV_FILE")"
+  fi
 
   if [[ -n "${SCRAPEFUN_GPU_MODE}" ]]; then
     requested_raw="${SCRAPEFUN_GPU_MODE}"
@@ -710,13 +698,6 @@ resolve_gpu_mode() {
     if [[ "$(printf '%s' "${requested_raw}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" =~ ^(amd|rocm|kfd)$ ]]; then
       echo -e "${YELLOW}Warning: GPU mode 'amd' is deprecated; using DRI without /dev/kfd.${NC}"
     fi
-    if [[ "${SCRAPEFUN_GPU_MODE_REQUESTED}" == "auto" ]]; then
-      resolve_auto_gpu_mode
-    else
-      SCRAPEFUN_GPU_MODE="${SCRAPEFUN_GPU_MODE_REQUESTED}"
-    fi
-    resolve_dri_device
-    validate_nvidia_settings
     return
   fi
 
@@ -725,7 +706,7 @@ resolve_gpu_mode() {
   if [[ -t 1 && -r /dev/tty ]]; then
     local selected
     echo "Choose GPU passthrough mode for hardware video decode/transcode and image processing:" > /dev/tty
-    echo "  1) auto   - detect NVIDIA or one DRI render node (recommended)" > /dev/tty
+    echo "  1) auto   - test available GPU paths (recommended)" > /dev/tty
     echo "  2) none   - no GPU passthrough" > /dev/tty
     echo "  3) dri    - Intel / AMD / most NAS via one DRI render node" > /dev/tty
     echo "  4) nvidia - NVIDIA Container Toolkit; limit devices with NVIDIA_VISIBLE_DEVICES" > /dev/tty
@@ -745,13 +726,6 @@ resolve_gpu_mode() {
     esac
   fi
 
-  if [[ "${SCRAPEFUN_GPU_MODE_REQUESTED}" == "auto" ]]; then
-    resolve_auto_gpu_mode
-  else
-    SCRAPEFUN_GPU_MODE="${SCRAPEFUN_GPU_MODE_REQUESTED}"
-  fi
-  resolve_dri_device
-  validate_nvidia_settings
 }
 
 normalize_repository_list() {
@@ -976,7 +950,7 @@ validate_compose_configuration() {
   if ! compose_deploy config --quiet; then
     echo -e "${RED}Error: generated Docker Compose configuration is invalid.${NC}"
     if [[ "${SCRAPEFUN_GPU_MODE}" == "nvidia" ]]; then
-      echo -e "${RED}Confirm that Docker Compose supports the 'gpus' service field and NVIDIA Container Toolkit is installed.${NC}"
+      echo -e "${RED}Check Docker Compose GPU reservations and the NVIDIA container runtime.${NC}"
     fi
     exit 1
   fi
@@ -991,73 +965,118 @@ if [ "$(id -u)" != "1000" ]; then
   exit 10
 fi
 
-if [ "${SCRAPEFUN_PREFLIGHT_DRI_DEVICE:-}" = "all" ]; then
-  render_node="$(find /dev/dri -maxdepth 1 -name 'renderD*' -print -quit 2>/dev/null || true)"
-  [ -n "$render_node" ] || { echo "no DRI render node is visible" >&2; exit 11; }
-elif [ -n "${SCRAPEFUN_PREFLIGHT_DRI_DEVICE:-}" ]; then
-  render_node="$SCRAPEFUN_PREFLIGHT_DRI_DEVICE"
-  [ -c "$render_node" ] || { echo "selected DRI render node is not visible: $render_node" >&2; exit 12; }
-  [ -r "$render_node" ] && [ -w "$render_node" ] || { echo "UID 1000 cannot read/write $render_node" >&2; exit 13; }
-fi
+ffmpeg=${FFMPEG_PATH:-ffmpeg}
+probe_dir=$(mktemp -d)
+sample="$probe_dir/h264.mp4"
+video_decoder=
+video_encoder=
+comic_status=unavailable
 
-export XDG_RUNTIME_DIR=/tmp/scrapefun-vulkan-runtime
-mkdir -p "$XDG_RUNTIME_DIR"
-vulkaninfo --summary > /tmp/scrapefun-vulkan-summary.txt 2>&1 || {
-  cat /tmp/scrapefun-vulkan-summary.txt >&2
-  echo "vulkaninfo failed" >&2
-  exit 14
+decode_h264() {
+  timeout 15 "$ffmpeg" -hide_banner -loglevel error -xerror -y "$@" -i "$sample" \
+    -vf hwdownload,format=nv12 -frames:v 2 -an -f framemd5 "$probe_dir/decoded.txt" \
+    && grep -q '^0,' "$probe_dir/decoded.txt"
 }
-cat /tmp/scrapefun-vulkan-summary.txt
 
-if ! grep -Eiq 'deviceType.*(DISCRETE_GPU|INTEGRATED_GPU|VIRTUAL_GPU)' /tmp/scrapefun-vulkan-summary.txt; then
-  echo "no hardware Vulkan device was found (software Vulkan is not accepted)" >&2
-  exit 15
+encode_h264() {
+  timeout 15 "$ffmpeg" -hide_banner -loglevel error -xerror -y "$@" \
+    -frames:v 2 -an -f h264 "$probe_dir/encoded.h264" \
+    && [ -s "$probe_dir/encoded.h264" ]
+}
+
+check_video() {
+  timeout 15 "$ffmpeg" -hide_banner -loglevel error -f lavfi -i testsrc2=s=320x192:r=24 \
+    -frames:v 4 -c:v libx264 -threads 1 -preset ultrafast "$sample" || return 1
+
+  if [ "${SCRAPEFUN_PREFLIGHT_NVIDIA:-0}" = 1 ]; then
+    if decode_h264 -hwaccel cuda -hwaccel_output_format cuda; then video_decoder=NVDEC; fi
+    if encode_h264 -f lavfi -i color=s=320x192:r=24 -c:v h264_nvenc -pix_fmt yuv420p; then video_encoder=NVENC; fi
+    return 0
+  fi
+
+  if [ "$SCRAPEFUN_PREFLIGHT_DRI_DEVICE" = all ]; then
+    set -- /dev/dri/renderD*
+  else
+    set -- "$SCRAPEFUN_PREFLIGHT_DRI_DEVICE"
+  fi
+  for render_node do
+    if ! { [ -c "$render_node" ] && [ -r "$render_node" ] && [ -w "$render_node" ]; }; then
+      echo "UID 1000 cannot access $render_node" >&2
+      continue
+    fi
+    if [ -z "$video_decoder" ]; then
+      if decode_h264 -hwaccel vaapi -hwaccel_device "$render_node" -hwaccel_output_format vaapi; then
+        video_decoder="VAAPI ($render_node)"
+      elif decode_h264 -init_hw_device "qsv=sfhw,child_device=$render_node,child_device_type=vaapi" \
+        -hwaccel qsv -hwaccel_device sfhw -hwaccel_output_format qsv; then
+        video_decoder="QSV ($render_node)"
+      fi
+    fi
+    if [ -z "$video_encoder" ]; then
+      if encode_h264 -vaapi_device "$render_node" -f lavfi -i color=s=320x192:r=24 \
+        -vf format=nv12,hwupload -c:v h264_vaapi -rc_mode CQP -qp 23; then
+        video_encoder="VAAPI ($render_node)"
+      elif encode_h264 -init_hw_device "qsv=sfhw,child_device=$render_node,child_device_type=vaapi" \
+        -filter_hw_device sfhw -f lavfi -i color=s=320x192:r=24 -vf format=nv12,hwupload=extra_hw_frames=64 \
+        -c:v h264_qsv -global_quality 23 -low_power 1; then
+        video_encoder="QSV ($render_node)"
+      fi
+    fi
+    [ -z "$video_decoder" ] || [ -z "$video_encoder" ] || break
+  done
+}
+
+if [ "${SCRAPEFUN_PREFLIGHT_NVIDIA:-0}" = 1 ] || [ -n "${SCRAPEFUN_PREFLIGHT_DRI_DEVICE:-}" ]; then
+  check_video || true
 fi
+printf 'H.264 hardware decode: %s\n' "${video_decoder:-unavailable}"
+printf 'H.264 hardware encode: %s\n' "${video_encoder:-unavailable}"
 
-if [ "${SCRAPEFUN_PREFLIGHT_NVIDIA:-0}" = "1" ]; then
-  nvidia-smi -L || { echo "nvidia-smi could not enumerate the selected NVIDIA device" >&2; exit 16; }
-  grep -Eiq 'deviceName.*NVIDIA' /tmp/scrapefun-vulkan-summary.txt || {
-    echo "Vulkan did not enumerate an NVIDIA hardware device; ensure NVIDIA_DRIVER_CAPABILITIES includes graphics" >&2
-    exit 17
-  }
-fi
-
-waifu_bin=/app/server/vendor/linux/waifu2x-ncnn-vulkan-20250915-linux/waifu2x-ncnn-vulkan
-waifu_models=/app/server/models/models-upconv_7_anime_style_art_rgb
-waifu_input=/app/public/comic-backgrounds/woodBG1-thumb.webp
-[ -x "$waifu_bin" ] || { echo "waifu2x NCNN binary is missing" >&2; exit 18; }
-[ -d "$waifu_models" ] || { echo "waifu2x model directory is missing" >&2; exit 19; }
-[ -f "$waifu_input" ] || { echo "waifu2x smoke-test image is missing" >&2; exit 20; }
-
-if command -v timeout >/dev/null 2>&1; then
-  timeout 60 "$waifu_bin" -i "$waifu_input" -o /tmp/scrapefun-waifu2x-output.webp \
-    -s 2 -n -1 -m "$waifu_models" -t 64 -j 1:1:1 -g 0
-else
-  "$waifu_bin" -i "$waifu_input" -o /tmp/scrapefun-waifu2x-output.webp \
-    -s 2 -n -1 -m "$waifu_models" -t 64 -j 1:1:1 -g 0
-fi
-[ -s /tmp/scrapefun-waifu2x-output.webp ] || { echo "waifu2x NCNN smoke test produced no output" >&2; exit 21; }
-# Exercise the same five engine capability tests as the app settings page.
-node <<'JS'
-const { imageUpscaleService } = require('/app/server/dist/services/image-upscale.service.js');
-imageUpscaleService.getRuntimeReport(true, 0).then(report => {
-  const failed = report.engines.filter(engine => engine.available && !engine.test?.passed);
-  console.log(JSON.stringify({ hardwareAvailable: report.hardwareAvailable, device: report.selectedDevice,
-    engines: report.engines.map(engine => ({ id: engine.id, available: engine.available, passed: engine.test?.passed })) }));
-  const softwareExecution = report.engines.some(engine => /\[0\s+(?:llvmpipe|lavapipe|swiftshader)/i.test(engine.test?.detail || ''));
-  process.exit(report.hardwareAvailable && report.selectedDevice?.kind === 'hardware' && report.supported && !failed.length && !softwareExecution ? 0 : 22);
-}).catch(error => { console.error(error); process.exit(22); });
+check_comic_gpu() (
+  export XDG_RUNTIME_DIR="$probe_dir"
+  timeout 20 vulkaninfo --summary > "$probe_dir/vulkan.txt" 2>&1 || { cat "$probe_dir/vulkan.txt" >&2; return 1; }
+  if ! grep -Eiq 'deviceType.*(DISCRETE_GPU|INTEGRATED_GPU|VIRTUAL_GPU)' "$probe_dir/vulkan.txt"; then
+    echo 'No hardware Vulkan device was found.' >&2
+    return 1
+  fi
+  if [ "${SCRAPEFUN_PREFLIGHT_NVIDIA:-0}" = 1 ] && ! grep -Eiq 'deviceName.*NVIDIA' "$probe_dir/vulkan.txt"; then
+    echo 'Vulkan did not enumerate an NVIDIA device.' >&2
+    return 1
+  fi
+  cd /app/server || return 1
+  timeout 90 node --input-type=module <<'JS'
+import fs from 'node:fs';
+import { imageUpscaleService } from '/app/server/dist/services/image-upscale.service.js';
+(async () => {
+  const report = await imageUpscaleService.getRuntimeReport(false, 0);
+  if (report.selectedDevice?.kind !== 'hardware') throw Error('GPU 0 is not a hardware Vulkan device');
+  const result = await imageUpscaleService.upscaleWithWaifu2xFast({
+    sourceKey: 'w2xex-install-check', input: fs.readFileSync('/app/public/comic-backgrounds/woodBG1-thumb.webp'), inputExt: '.webp',
+    engine: 'realesrgan', model: 'realesrgan:universal-fast-w2xex', gpuId: 0, fallbackPolicy: 'strict', tileSize: 64, jobs: '1:1:1'
+  });
+  if (result.execution.effectiveBackend !== 'gpu' || !fs.statSync(result.path).size) throw Error('W2xEX GPU smoke test produced no output');
+  console.log(JSON.stringify({ device: report.selectedDevice, execution: result.execution }));
+})().catch(error => { console.error(error); process.exit(22); });
 JS
+)
+if check_comic_gpu; then comic_status=available; fi
+printf 'Comic enhancement (Vulkan/NCNN): %s\n' "$comic_status"
+
+score=0
+if [ -n "$video_decoder" ]; then score=$((score + 4)); fi
+if [ -n "$video_encoder" ]; then score=$((score + 2)); fi
+if [ "$comic_status" = available ]; then score=$((score + 1)); fi
+printf 'SCRAPEFUN_GPU_PREFLIGHT_SCORE=%s\n' "$score"
+[ "$score" -gt 0 ]
 EOF
 }
 
 run_gpu_preflight() {
-  [[ "${SCRAPEFUN_GPU_MODE}" != "none" ]] || return 0
-
   local image_ref="${SELECTED_REPOSITORY}:${TAG}"
   local output_file
   local status=0
   local -a docker_args=(run --rm --init --security-opt no-new-privileges:true)
+  GPU_PREFLIGHT_SCORE=0
   output_file="$(create_deploy_tmp_file ".gpu-preflight.log")"
 
   case "${SCRAPEFUN_GPU_MODE}" in
@@ -1069,9 +1088,12 @@ run_gpu_preflight() {
       fi
       ;;
     nvidia)
+      local request=all
+      if [[ "$NVIDIA_VISIBLE_DEVICES" != all ]]; then
+        request="\"device=${NVIDIA_VISIBLE_DEVICES}\""
+      fi
       docker_args+=(
-        --gpus all
-        -e "NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES}"
+        --gpus "$request"
         -e "NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES}"
         -e SCRAPEFUN_PREFLIGHT_NVIDIA=1
       )
@@ -1086,7 +1108,7 @@ run_gpu_preflight() {
       ;;
   esac
 
-  echo -e "${YELLOW}Running container GPU preflight (Vulkan + Waifu2x NCNN)...${NC}"
+  echo -e "${YELLOW}Checking container GPU workloads (${SCRAPEFUN_GPU_MODE}${SCRAPEFUN_DRI_DEVICE:+: ${SCRAPEFUN_DRI_DEVICE}})...${NC}"
   docker_args+=("${image_ref}" /bin/sh -c "$(gpu_preflight_container_script)")
   if command -v timeout >/dev/null 2>&1; then
     timeout 240 docker "${docker_args[@]}" > "${output_file}" 2>&1 || status=$?
@@ -1094,9 +1116,12 @@ run_gpu_preflight() {
     docker "${docker_args[@]}" > "${output_file}" 2>&1 || status=$?
   fi
 
-  if [[ "${status}" -eq 0 ]]; then
+  local result
+  result="$(sed -n 's/^SCRAPEFUN_GPU_PREFLIGHT_SCORE=\([0-7]\)$/\1/p' "$output_file" | tail -n 1)"
+  if [[ "$status" -eq 0 && "${result:-0}" -gt 0 ]]; then
+    GPU_PREFLIGHT_SCORE="$result"
+    grep -E '^(H\.264 hardware |Comic enhancement )' "$output_file" || true
     rm -f "${output_file}"
-    echo -e "${GREEN}GPU preflight passed for ${SCRAPEFUN_GPU_MODE}.${NC}"
     return 0
   fi
 
@@ -1106,38 +1131,137 @@ run_gpu_preflight() {
   return 1
 }
 
-handle_gpu_preflight_failure() {
-  if [[ "${SCRAPEFUN_GPU_MODE_REQUESTED}" == "auto" ]]; then
-    echo -e "${YELLOW}Automatic GPU setup was not usable; continuing in CPU mode.${NC}"
-    SCRAPEFUN_GPU_MODE="none"
-    SCRAPEFUN_DRI_DEVICE=""
-    download_compose
-    render_compose_with_gpu_mode
-    write_updater_env_file "${SELECTED_REPOSITORY}"
-    validate_compose_configuration
-    return 0
+prepare_gpu_environment() {
+  if [[ "$SCRAPEFUN_GPU_MODE" == wsl ]]; then
+    SCRAPEFUN_WSL_VULKAN_PREFIX="${SCRAPEFUN_WSL_VULKAN_PREFIX:-/opt/scrapefun-wsl-vulkan/mesa-26.1.4}"
+    SCRAPEFUN_WSL_GPU_ADAPTER="${SCRAPEFUN_WSL_GPU_ADAPTER:-NVIDIA}"
+    export SCRAPEFUN_WSL_VULKAN_PREFIX SCRAPEFUN_WSL_GPU_ADAPTER
   fi
+  bash "$OPERATIONS_DIR/ensure-comic-gpu-environment.sh" "$SCRAPEFUN_GPU_MODE" docker "$DEPLOY_DIR/wsl-gpu" "$SCRAPEFUN_GPU_MODE_REQUESTED"
+}
 
-  echo -e "${RED}Error: explicit GPU configuration failed validation; deployment was not started.${NC}"
-  echo -e "${RED}Fix the device/runtime settings, use SCRAPEFUN_GPU_MODE=auto, or explicitly select none.${NC}"
-  exit 1
+configure_auto_gpu() {
+  local preferred_dri="$SCRAPEFUN_DRI_DEVICE" requested_nvidia="$NVIDIA_VISIBLE_DEVICES"
+  local candidate dri_device desktop=0 has_nvidia=0
+  local best_mode=none best_score=0 best_dri='' best_nvidia="$requested_nvidia"
+  local -a candidates=() checked=() nvidia_devices=()
+
+  if docker_server_is_desktop; then desktop=1; fi
+  if host_has_nvidia_gpu || { [[ "$desktop" = 1 ]] && host_has_wsl_gpu; }; then has_nvidia=1; fi
+  if [[ "$SAVED_GPU_MODE" == dri && -n "$preferred_dri" ]]; then candidates+=("dri:$preferred_dri"); fi
+  if [[ "$has_nvidia" = 1 ]]; then candidates+=("nvidia:$requested_nvidia"); fi
+  if [[ -n "$preferred_dri" ]]; then candidates+=("dri:$preferred_dri"); fi
+  if [[ -z "$SCRAPEFUN_DRI_DEVICE_WAS_SET" ]]; then
+    while IFS= read -r dri_device; do
+      candidates+=("dri:$dri_device")
+    done < <(list_dri_render_nodes)
+  fi
+  if [[ "$has_nvidia" = 1 && "$desktop" = 0 ]] && ! docker_has_nvidia_runtime; then
+    candidates+=("nvidia-setup:$requested_nvidia")
+  fi
+  if [[ "$has_nvidia" = 1 && "$requested_nvidia" == all ]] && command -v nvidia-smi >/dev/null 2>&1; then
+    while IFS= read -r candidate; do
+      if [[ "$candidate" == GPU-* ]]; then nvidia_devices+=("nvidia:$candidate"); fi
+    done < <(nvidia-smi --query-gpu=uuid --format=csv,noheader 2>/dev/null || true)
+    if [[ -n ${nvidia_devices[1]+x} ]]; then candidates+=("${nvidia_devices[@]}"); fi
+  fi
+  if [[ "$desktop" = 0 ]] && host_has_wsl_gpu; then candidates+=(wsl:); fi
+
+  for candidate in ${candidates[@]+"${candidates[@]}"}; do
+    case " ${checked[*]:-} " in *" $candidate "*) continue ;; esac
+    checked+=("$candidate")
+    SCRAPEFUN_GPU_MODE="${candidate%%:*}"
+    SCRAPEFUN_DRI_DEVICE=''
+    case "$SCRAPEFUN_GPU_MODE" in
+      dri)
+        SCRAPEFUN_DRI_DEVICE="${candidate#*:}"
+        resolve_dri_device || continue
+        ;;
+      nvidia|nvidia-setup)
+        NVIDIA_VISIBLE_DEVICES="${candidate#*:}"
+        validate_nvidia_settings || continue
+        if [[ "$SCRAPEFUN_GPU_MODE" == nvidia-setup ]]; then
+          [[ "$best_score" -lt 2 ]] || continue
+          SCRAPEFUN_GPU_MODE=nvidia
+          if ! prepare_gpu_environment; then
+            echo -e "${YELLOW}NVIDIA runtime setup failed; trying the remaining GPU paths.${NC}"
+            continue
+          fi
+        fi
+        ;;
+      wsl)
+        # This path supplies Vulkan only. Prefer a working video path when one is available.
+        [[ "$best_score" -eq 0 ]] || continue
+        if ! prepare_gpu_environment; then
+          echo -e "${YELLOW}WSL2 Vulkan setup failed; continuing without that path.${NC}"
+          continue
+        fi
+        ;;
+    esac
+    if run_gpu_preflight && [[ "$GPU_PREFLIGHT_SCORE" -gt "$best_score" ]]; then
+      best_score="$GPU_PREFLIGHT_SCORE"
+      best_mode="$SCRAPEFUN_GPU_MODE"
+      best_dri="$SCRAPEFUN_DRI_DEVICE"
+      best_nvidia="$NVIDIA_VISIBLE_DEVICES"
+      if [[ "$best_score" -eq 7 ]]; then break; fi
+    fi
+  done
+
+  SCRAPEFUN_GPU_MODE="$best_mode"
+  SCRAPEFUN_DRI_DEVICE="$best_dri"
+  NVIDIA_VISIBLE_DEVICES="$best_nvidia"
+  if [[ "$best_mode" == none ]]; then
+    echo -e "${YELLOW}No GPU workload passed validation; continuing in CPU mode.${NC}"
+  fi
+}
+
+configure_gpu() {
+  SCRAPEFUN_GPU_MODE="$SCRAPEFUN_GPU_MODE_REQUESTED"
+  case "$SCRAPEFUN_GPU_MODE" in
+    none) SCRAPEFUN_DRI_DEVICE=''; return 0 ;;
+    auto) configure_auto_gpu; return ;;
+    dri) resolve_dri_device || return 1 ;;
+    nvidia)
+      SCRAPEFUN_DRI_DEVICE=''
+      validate_nvidia_settings || return 1
+      if run_gpu_preflight; then return 0; fi
+      if ! docker_server_is_desktop && ! docker_has_nvidia_runtime; then
+        prepare_gpu_environment || return 1
+      else
+        return 1
+      fi
+      ;;
+    wsl)
+      SCRAPEFUN_DRI_DEVICE=''
+      if docker_server_is_desktop; then
+        echo 'The WSL2 Vulkan path needs a Docker daemon in the same distribution. For Docker Desktop, use auto or nvidia.' >&2
+        return 1
+      fi
+      prepare_gpu_environment || return 1
+      ;;
+  esac
+  run_gpu_preflight
 }
 
 resolve_app_host_port
 resolve_data_dir
 resolve_gpu_mode
+
+# Keep the installed Compose and updater state intact until the new GPU path
+# and configuration have passed validation.
+INSTALLED_COMPOSE_TARGET="$COMPOSE_TARGET"
+INSTALLED_UPDATER_ENV_FILE="$UPDATER_ENV_FILE"
+STAGED_COMPOSE_TARGET="$(mktemp "$DEPLOY_DIR/.docker-compose.stage.XXXXXX")"
+STAGED_UPDATER_ENV_FILE=''
+trap 'rm -f -- "$STAGED_COMPOSE_TARGET" "$STAGED_UPDATER_ENV_FILE"' EXIT
+STAGED_UPDATER_ENV_FILE="$(mktemp "$DEPLOY_DIR/.updater.env.stage.XXXXXX")"
+COMPOSE_TARGET="$STAGED_COMPOSE_TARGET"
+UPDATER_ENV_FILE="$STAGED_UPDATER_ENV_FILE"
+if [[ -f "$INSTALLED_UPDATER_ENV_FILE" ]]; then
+  cp "$INSTALLED_UPDATER_ENV_FILE" "$UPDATER_ENV_FILE"
+fi
 download_compose
 install_operation_scripts
-if [[ "$SCRAPEFUN_GPU_MODE" != none ]]; then
-  SCRAPEFUN_WSL_VULKAN_PREFIX="${SCRAPEFUN_WSL_VULKAN_PREFIX:-/opt/scrapefun-wsl-vulkan/mesa-26.1.4}"
-  SCRAPEFUN_WSL_GPU_ADAPTER="${SCRAPEFUN_WSL_GPU_ADAPTER:-NVIDIA}"
-  export SCRAPEFUN_WSL_VULKAN_PREFIX SCRAPEFUN_WSL_GPU_ADAPTER
-  if ! bash "$OPERATIONS_DIR/ensure-comic-gpu-environment.sh" "$SCRAPEFUN_GPU_MODE" docker "$DEPLOY_DIR/wsl-gpu"; then
-    echo 'GPU environment setup failed; deployment stopped before starting or replacing app containers.' >&2
-    exit 1
-  fi
-fi
-render_compose_with_gpu_mode
 
 mkdir -p \
   "${SCRAPEFUN_DATA_DIR}/db" \
@@ -1181,12 +1305,6 @@ echo -e "Image sources: ${YELLOW}${IMAGE_REPOSITORIES}${NC}"
 echo -e "Host port: ${YELLOW}${APP_HOST_PORT}${NC}"
 echo -e "Data dir: ${YELLOW}${SCRAPEFUN_DATA_DIR}${NC}"
 echo -e "GPU request: ${YELLOW}${SCRAPEFUN_GPU_MODE_REQUESTED}${NC}"
-echo -e "GPU effective mode: ${YELLOW}${SCRAPEFUN_GPU_MODE}${NC}"
-if [[ "${SCRAPEFUN_GPU_MODE}" == "dri" ]]; then
-  echo -e "DRI device: ${YELLOW}${SCRAPEFUN_DRI_DEVICE}${NC}"
-elif [[ "${SCRAPEFUN_GPU_MODE}" == "nvidia" ]]; then
-  echo -e "NVIDIA devices: ${YELLOW}${NVIDIA_VISIBLE_DEVICES}${NC}"
-fi
 echo -e "Deploy dir: ${YELLOW}${DEPLOY_DIR}${NC}"
 echo ""
 
@@ -1200,14 +1318,26 @@ if ! try_pull_images; then
   }
 fi
 
+if ! configure_gpu; then
+  echo -e "${RED}Error: explicit GPU configuration failed validation; deployment was not started.${NC}" >&2
+  exit 1
+fi
+echo -e "GPU effective mode: ${YELLOW}${SCRAPEFUN_GPU_MODE}${NC}"
+if [[ "$SCRAPEFUN_GPU_MODE" == dri ]]; then
+  echo -e "DRI device: ${YELLOW}${SCRAPEFUN_DRI_DEVICE}${NC}"
+elif [[ "$SCRAPEFUN_GPU_MODE" == nvidia ]]; then
+  echo -e "NVIDIA devices: ${YELLOW}${NVIDIA_VISIBLE_DEVICES}${NC}"
+fi
+render_compose_with_gpu_mode
 write_server_env_file "${SELECTED_REPOSITORY}"
 write_updater_env_file "${SELECTED_REPOSITORY}"
-
-if ! run_gpu_preflight; then
-  handle_gpu_preflight_failure
-fi
+validate_compose_configuration
 
 ensure_legacy_data_is_safe
+replace_file_if_changed "$COMPOSE_TARGET" "$INSTALLED_COMPOSE_TARGET"
+replace_file_if_changed "$UPDATER_ENV_FILE" "$INSTALLED_UPDATER_ENV_FILE"
+COMPOSE_TARGET="$INSTALLED_COMPOSE_TARGET"
+UPDATER_ENV_FILE="$INSTALLED_UPDATER_ENV_FILE"
 # The freshly rendered template now carries the complete deployment contract.
 rm -f "$DEPLOY_DIR/.updater-compose-compat.json"
 remove_legacy_container_if_needed "scrapefun"

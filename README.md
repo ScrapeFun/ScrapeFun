@@ -46,7 +46,7 @@ ScrapeFun 0.8.0 带来家庭聊天、一起看和 ComicStream 漫画阅读。Win
 curl -fsSL https://raw.githubusercontent.com/ScrapeFun/ScrapeFun/main/scripts/one-click-compose-deploy.sh | bash -s -- stable
 ```
 
-脚本自动检测 GPU 并执行容器预检；可通过 `SCRAPEFUN_GPU_MODE` 显式指定模式。脚本默认使用 `~/scrapefun` 保存部署配置、`~/scrapefun-data` 保存业务数据，并启动 app 与独立 updater。
+脚本自动检测 GPU，在容器内分别检查 H.264 硬解、硬编和漫画增强。可通过 `SCRAPEFUN_GPU_MODE` 指定模式。脚本默认使用 `~/scrapefun` 保存部署配置、`~/scrapefun-data` 保存业务数据，并启动 app 与独立 updater。
 
 部署完成后，在浏览器中打开：
 
