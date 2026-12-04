@@ -29,10 +29,10 @@ ScrapeFun 将媒体刮削、资源浏览、播放、阅读和多用户管理集�
 | Server | Android | arm64-v8a APK | [安装说明](https://github.com/ScrapeFun/scrapefun-server-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-server-android/releases/latest) |
 | Server | macOS | Apple Silicon / arm64 DMG | [手动下载](https://github.com/ScrapeFun/scrapefun-server-macos/releases/latest) |
 | Server | Windows | Microsoft Store MSIX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9N83B6RSWG01) |
-| Client | Linux | x64 deb / AppImage 0.8.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-client-linux) · [v0.8.0](https://github.com/ScrapeFun/scrapefun-client-linux/releases/tag/v0.8.0) |
+| Client | Linux | x64 DEB / AppImage | [安装说明](https://github.com/ScrapeFun/scrapefun-client-linux) · [稳定版](https://github.com/ScrapeFun/scrapefun-client-linux/releases/latest) |
 | Client | macOS | Apple Silicon / arm64 DMG | [手动下载](https://github.com/ScrapeFun/scrapefun-client-macos/releases/latest) |
 | Client | Windows | Microsoft Store APPX (x64) | [Microsoft Store](https://apps.microsoft.com/detail/9NM3HPS675QH) |
-| Client | Android | arm64-v8a / armeabi-v7a APK 0.8.0 | [安装说明](https://github.com/ScrapeFun/scrapefun-client-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-client-android/releases/tag/v0.8.0) |
+| Client | Android | arm64-v8a / armeabi-v7a APK | [安装说明](https://github.com/ScrapeFun/scrapefun-client-android) · [稳定版](https://github.com/ScrapeFun/scrapefun-client-android/releases/latest) |
 
 可用架构与包格式以实际 Release 资产和 Docker 标签的镜像清单为准。
 
