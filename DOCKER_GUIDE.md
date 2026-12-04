@@ -71,6 +71,8 @@ curl -fsSL https://raw.githubusercontent.com/ScrapeFun/ScrapeFun/main/scripts/on
 
 ## 更新已有部署
 
+使用 0.8.8 updater，或在 Windows Docker Desktop 上用 0.8.9 updater 和盘符挂载时，先按[旧版 Docker 更新器升级指南](DOCKER_UPDATER_UPGRADE.md)在宿主机单独更新 updater。
+
 先备份并暂停扫描、刮削及其他写入任务。重新运行脚本可同步部署配置并更新镜像；不指定频道时保留已有 stable / beta 频道、宿主机端口和数据目录：
 
 ```bash

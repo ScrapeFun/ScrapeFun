@@ -71,6 +71,8 @@ Set `SCRAPEFUN_DRI_DEVICE=/dev/dri/renderD128` to a render node on the host. Use
 
 ## Update an existing deployment
 
+If you run the 0.8.8 updater, or the 0.8.9 updater with a Windows drive mounted in Docker Desktop, [refresh the updater on the Docker host](DOCKER_UPDATER_UPGRADE.en.md) before updating the server.
+
 Back up and pause scanning, scraping, and other write tasks first. Rerun the script to synchronize deployment configuration and update images. Without a channel argument, it preserves the current stable / beta channel, host port, and data directory:
 
 ```bash

@@ -257,6 +257,8 @@ FLARESOLVERR_URL: http://192.168.1.50:8191/v1
 
 ## Updates and backups
 
+If you run the 0.8.8 updater, or the 0.8.9 updater with a Windows drive mounted in Docker Desktop, see the [older Docker updater upgrade guide](DOCKER_UPDATER_UPGRADE.en.md) before updating the server.
+
 Manual update:
 
 If `.updater.env` pins images with `@sha256` digests, `pull` keeps that fixed version. To upgrade along a channel, first set `SCRAPETAB_IMAGE` and `SCRAPETAB_UPDATER_IMAGE` to the desired `:latest` / `:beta` tags and set the matching `UPDATE_CURRENT_TAG`. Keep digests when recreating the same version.

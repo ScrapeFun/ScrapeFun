@@ -257,6 +257,8 @@ FLARESOLVERR_URL: http://192.168.1.50:8191/v1
 
 ## 更新与备份
 
+使用 0.8.8 updater，或在 Windows Docker Desktop 上用 0.8.9 updater 和盘符挂载时，请先阅读[旧版 Docker 更新器升级指南](DOCKER_UPDATER_UPGRADE.md)。
+
 手动更新：
 
 若 `.updater.env` 中已保存 `@sha256` 摘要，`pull` 会保留固定版本。要跟随渠道升级，先将 `SCRAPETAB_IMAGE`、`SCRAPETAB_UPDATER_IMAGE` 改为目标渠道的 `:latest` / `:beta` 标签，并设置匹配的 `UPDATE_CURRENT_TAG`；只重建原版本时保留摘要。
