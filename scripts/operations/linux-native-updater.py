@@ -163,7 +163,7 @@ def run(config):
             installed_version = release.get('version')
             if target_version is not None and installed_version != target_version:
                 raise ValueError('The installed version differs from the requested update version.')
-            status.update(status='succeeded', stage='complete', targetVersion=installed_version,
+            status.update(status='succeeded', stage='completed', targetVersion=installed_version,
                           message='Linux server updated successfully.')
         except Exception as error:
             status.update(status='failed', stage='failed', message=str(error))
@@ -184,7 +184,7 @@ def run(config):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--print-protocol', action='version', version='2')
+    parser.add_argument('--print-protocol', action='version', version='3')
     parser.add_argument('--config-dir', required=True, type=Path)
     args = parser.parse_args()
     if os.geteuid() != 0:

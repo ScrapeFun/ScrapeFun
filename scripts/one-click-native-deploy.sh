@@ -60,6 +60,7 @@ NON_INTERACTIVE=0 CHECK_ONLY=0 INSTALL_DEPS=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --help|-h) usage; exit 0 ;;
+    --print-update-protocol) printf '3\n'; exit 0 ;;
     --port) [[ $# -ge 2 && -n "$2" ]] || fail '--port requires a value'; export APP_HOST_PORT="$2"; shift 2 ;;
     --port=*) export APP_HOST_PORT="${1#*=}"; [[ -n "$APP_HOST_PORT" ]] || fail '--port requires a value'; shift ;;
     --non-interactive|--yes|-y) NON_INTERACTIVE=1; shift ;;
@@ -200,11 +201,28 @@ download_file() {
 }
 source_base="https://raw.githubusercontent.com/${GITHUB_REPO:-ScrapeFun/ScrapeFun}/${GITHUB_BRANCH:-main}/scripts"
 mkdir -p "$stage/operations" "$stage/release"
+installed_tools=0
+if [[ "$ROOT_DIR" -ef "$SCRAPEFUN_CONFIG_DIR/operations" ]]; then installed_tools=1; fi
+require_trusted_tool() {
+  local file="$1" item="$1" owner mode
+  [[ -f "$file" ]] || fail 'installed management tools are incomplete; rerun the current Linux Server installer on the host'
+  while :; do
+    read -r owner mode < <(stat -c '%u %a' -- "$item") || fail "cannot inspect installed tool: $item"
+    if [[ -L "$item" || "$owner" != 0 ]]; then fail "unsafe installed tool path: $item"; fi
+    if (( 8#$mode & 0022 )); then
+      [[ "$item" != "$file" && -d "$item" ]] && (( 8#$mode & 01000 )) || fail "unsafe installed tool path: $item"
+    fi
+    [[ "$item" != / ]] || break
+    item="${item%/*}"
+    item="${item:-/}"
+  done
+}
 fetch_script() {
-  local relative="$1" target="$stage/$1"
-  # Offline archives/source-local first installs can reuse adjacent tools.
-  # Online upgrades must not keep reinstalling their old host implementation.
-  if [[ -f "$ROOT_DIR/$relative" && ( -n "${SCRAPEFUN_NATIVE_ARCHIVE:-}" || ! -f "$state" ) ]]; then cp "$ROOT_DIR/$relative" "$target"; else
+  local relative="$1" target="${2:-$stage/$1}" source="$ROOT_DIR/$1"
+  if (( installed_tools )); then require_trusted_tool "$source"; fi
+  if [[ -f "$source" ]]; then
+    cp -- "$source" "$target"
+  else
     download_file "$source_base/$relative" "$target"
   fi
   if [[ "$relative" == *.sh ]]; then
@@ -214,9 +232,11 @@ fetch_script() {
 }
 printf '准备 Linux 原生安装工具…\n'
 for file in operations/scrapefun.sh operations/linux-server-tools.py operations/linux-native-updater.py release/install-scrapefun-linux-server.sh release/start-scrapefun-linux-server.sh; do fetch_script "$file"; done
-if [[ -f "$ROOT_DIR/one-click-native-deploy.sh" && ( -n "${SCRAPEFUN_NATIVE_ARCHIVE:-}" || ! -f "$state" ) ]]; then cp "$ROOT_DIR/one-click-native-deploy.sh" "$stage/operations/one-click-native-deploy.sh"; else
-  download_file "$source_base/one-click-native-deploy.sh" "$stage/operations/one-click-native-deploy.sh"
-fi
+fetch_script one-click-native-deploy.sh "$stage/operations/one-click-native-deploy.sh"
+gpu_helpers=(ensure-comic-gpu-environment.sh setup-wsl-comic-gpu.sh)
+for file in "${gpu_helpers[@]}"; do
+  if [[ -f "$ROOT_DIR/$file" ]]; then fetch_script "$file"; fi
+done
 python3 "$stage/operations/linux-server-tools.py" preflight --install "$SCRAPEFUN_INSTALL_DIR" --data "$SCRAPEFUN_DATA_DIR" --config "$SCRAPEFUN_CONFIG_DIR"
 python3 "$stage/operations/linux-server-tools.py" system-check --install "$SCRAPEFUN_INSTALL_DIR" --data "$SCRAPEFUN_DATA_DIR" --config "$SCRAPEFUN_CONFIG_DIR"
 if [[ -z "${SCRAPEFUN_NODE_BINARY:-}" ]] && { ! node_supported "$node_binary"; }; then
@@ -358,6 +378,17 @@ has_drm_render_node() {
   done
   return 1
 }
+prepare_native_gpu_environment() {
+  local mode="$1" requested="$2" status
+  if bash "$stage/ensure-comic-gpu-environment.sh" "$mode" native "$stage/gpu" "$requested"; then
+    export SCRAPEFUN_GPU_ENV_FILE="$stage/gpu/vulkan.env"
+    return 0
+  else
+    status=$?
+  fi
+  if [[ "$requested" != auto ]]; then return "$status"; fi
+  printf '自动准备 Vulkan 环境失败（退出码 %s），继续安装。视频转码仍会独立检测主机的硬件能力。\n' "$status" >&2
+}
 gpu_request="${SCRAPEFUN_GPU_MODE:-auto}"
 gpu_mode="$gpu_request"
 [[ "$gpu_mode" == auto || "$gpu_mode" == none || "$gpu_mode" == native || "$gpu_mode" == wsl ]] || fail 'GPU mode must be auto, none, native or wsl'
@@ -376,10 +407,13 @@ if [[ -n "${SCRAPEFUN_GPU_MODE+x}" || ! -f "$SCRAPEFUN_CONFIG_DIR/gpu.env" ]]; t
   : > "$stage/gpu/vulkan.env"
   if [[ "$gpu_mode" != none ]]; then
     printf '%s  %s\n' "$expected" "$archive" | sha256sum --check --strict -
-    for file in ensure-comic-gpu-environment.sh setup-wsl-comic-gpu.sh; do fetch_script "$file"; done
-    bash "$stage/ensure-comic-gpu-environment.sh" "$gpu_mode" native "$stage/gpu" "$gpu_request"
+    for file in "${gpu_helpers[@]}"; do
+      if [[ ! -f "$stage/$file" ]]; then fetch_script "$file"; fi
+    done
+    prepare_native_gpu_environment "$gpu_mode" "$gpu_request"
+  else
+    export SCRAPEFUN_GPU_ENV_FILE="$stage/gpu/vulkan.env"
   fi
-  export SCRAPEFUN_GPU_ENV_FILE="$stage/gpu/vulkan.env"
 fi
 bash "$stage/release/install-scrapefun-linux-server.sh" "$archive"
 }

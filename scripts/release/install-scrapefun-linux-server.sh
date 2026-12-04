@@ -18,6 +18,24 @@ node_supported() {
   [[ "$node_release" =~ ^v(22|24)\.([0-9]+)\.[0-9]+$ ]] || return 1
   [[ "${BASH_REMATCH[1]}" == 24 || "${BASH_REMATCH[2]}" -ge 13 ]]
 }
+gpu_supplementary_groups() {
+  local group entry device gid mode
+  {
+    for group in video render; do
+      if entry="$(getent group "$group")"; then
+        IFS=: read -r _ _ gid _ <<< "$entry"
+        if [[ "$gid" =~ ^[1-9][0-9]*$ ]]; then printf '%s\n' "$gid"; fi
+      fi
+    done
+    for device in "$@"; do
+      [[ -c "$device" ]] || continue
+      read -r gid mode < <(stat -Lc '%g %a' -- "$device") || continue
+      [[ "$gid" =~ ^[1-9][0-9]*$ && "$mode" =~ ^[0-7]{3,4}$ ]] || continue
+      # Grant a device's group only when it supplies additional read/write access.
+      if (( ((8#$mode & 0060) >> 3) & ~(8#$mode & 0006) )); then printf '%s\n' "$gid"; fi
+    done
+  } | sort -nu | paste -sd ' ' -
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --help|-h) printf 'Usage: install-scrapefun-linux-server.sh ARCHIVE.tar.gz [--port PORT]\nPort: --port > APP_HOST_PORT > saved PORT > 8096 (1-65535).\n'; exit 0 ;;
@@ -327,15 +345,20 @@ UMask=0027
 WantedBy=multi-user.target
 EOF
 # Existing installations may have an older worker from the public scripts.
-# Advertise exact-version support only when the installed worker confirms it.
-if [[ "$(python3 "$CONFIG_DIR/operations/linux-native-updater.py" --print-protocol 2>/dev/null || true)" == 2 ]]; then
-  printf '\n[Service]\nEnvironment=SCRAPEFUN_LINUX_NATIVE_UPDATE_PROTOCOL=2\n' >> "$UNIT"
+# Enable web installs only when both host tools support the pinned installer.
+if [[ "$(python3 "$CONFIG_DIR/operations/linux-native-updater.py" --print-protocol 2>/dev/null || true)" == 3 &&
+      "$(bash "$CONFIG_DIR/operations/one-click-native-deploy.sh" --print-update-protocol 2>/dev/null || true)" == 3 ]]; then
+  printf '\n[Service]\nEnvironment=SCRAPEFUN_LINUX_NATIVE_UPDATE_PROTOCOL=3\n' >> "$UNIT"
 fi
 if [[ -n "$prisma_engine" ]]; then
   printf '\n[Service]\nEnvironment=PRISMA_QUERY_ENGINE_LIBRARY=%s/%s\n' "$INSTALL_DIR" "$prisma_engine" >> "$UNIT"
 fi
-# Enable actual GPU access under the unprivileged service account.
-for group in video render; do if getent group "$group" >/dev/null; then usermod -a -G "$group" "$SERVICE_USER"; fi; done
+# Scope GPU permissions to the service and use the device's numeric group on
+# hosts that name their render groups differently or expose an unmapped GID.
+gpu_groups="$(gpu_supplementary_groups /dev/dri/renderD* /dev/nvidia* /dev/nvidia-caps/* /dev/dxg)"
+if [[ -n "$gpu_groups" ]]; then
+  printf '\n[Service]\nSupplementaryGroups=%s\n' "$gpu_groups" >> "$UNIT"
+fi
 if (( port < 1024 )); then
   sed -i '/^NoNewPrivileges=true/a AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE' "$UNIT"
 fi
