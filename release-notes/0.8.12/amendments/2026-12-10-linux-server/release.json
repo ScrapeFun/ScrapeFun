@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "version": "0.8.12",
+  "channel": "stable",
+  "releaseDate": "2026-12-10",
+  "targetPlatforms": [
+    "linux-server"
+  ],
+  "restartRequired": true,
+  "minimumVersion": null,
+  "notes": {
+    "zh-CN": "zh-CN.md",
+    "en-US": "en-US.md"
+  },
+  "baseManifestSha256": "3ff02b8d92d8b6888386b9d7d06c89073d6a65a9656f1e871c7c950a03f246a8"
+}
