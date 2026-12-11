@@ -11,6 +11,7 @@ Choose scraper sources for each library or folder and keep reading comics while 
 ## Improvements and fixes
 
 - Improved page-by-page loading and prefetching for comic archives to reduce waits while turning pages.
+- Fixed HTTP 302 redirects for WebDAV video playback. Playback falls back to the server proxy when there is no usable redirect URL.
 - Fixed an issue that could prevent Jellyfin playback from recovering on retry after cached information became stale.
 
 ## Before updating
